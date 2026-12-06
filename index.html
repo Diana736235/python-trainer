@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Python-тренажёр</title>
+<style>
+:root { --accent:#4f6ef7; --bg:#f4f6fa; --card:#ffffff; --ok:#1a7f4b; --err:#c0392b; }
+* { box-sizing: border-box; }
+body { margin:0; font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif; background:var(--bg); color:#23272e; }
+header { background:#fff; border-bottom:1px solid #e3e7ef; padding:12px 16px; position:sticky; top:0; z-index:5; }
+.hrow { max-width:860px; margin:0 auto; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+h1 { font-size:18px; margin:0; }
+.stats { font-size:13px; color:#5b6472; }
+.bar { height:6px; background:#e6e9f2; border-radius:4px; margin-top:8px; max-width:860px; margin-left:auto; margin-right:auto; }
+.bar > div { height:100%; background:var(--accent); border-radius:4px; transition:width .3s; }
+nav { max-width:860px; margin:14px auto 0; padding:0 16px; display:flex; gap:8px; overflow-x:auto; }
+.chip { white-space:nowrap; border:1px solid #d7dce8; background:#fff; border-radius:20px; padding:8px 14px; font-size:14px; cursor:pointer; }
+.chip.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+.chip.locked { opacity:.5; cursor:not-allowed; }
+main { max-width:860px; margin:18px auto 40px; padding:0 16px; }
+.card { background:var(--card); border:1px solid #e3e7ef; border-radius:14px; padding:20px; }
+.modinfo h2 { margin:0 0 6px; font-size:20px; }
+.modinfo p { margin:0 0 14px; color:#5b6472; font-size:14px; }
+.tlist { list-style:none; padding:0; margin:0; }
+.tlist li { padding:10px 12px; border-bottom:1px solid #eef1f7; display:flex; justify-content:space-between; gap:10px; cursor:pointer; font-size:15px; }
+.tlist li:last-child { border-bottom:none; }
+.tlist li:hover { background:#f7f9ff; }
+.done { color:var(--ok); }
+.crumb { font-size:13px; color:#5b6472; margin-bottom:10px; }
+.q { font-size:16px; line-height:1.5; margin:0 0 12px; }
+pre { background:#23272e; color:#e8ecf5; padding:14px; border-radius:10px; overflow-x:auto; font-size:14px; line-height:1.5; }
+pre .ph { color:#ffd166; font-weight:bold; }
+.opt { display:block; width:100%; text-align:left; border:1px solid #d7dce8; background:#fff; border-radius:10px; padding:11px 14px; margin:8px 0; font-size:15px; cursor:pointer; }
+.opt.sel { border-color:var(--accent); background:#eef2ff; }
+input[type=text] { width:100%; padding:11px 14px; border:1px solid #d7dce8; border-radius:10px; font-size:15px; font-family:inherit; }
+.btnrow { display:flex; gap:10px; margin-top:14px; flex-wrap:wrap; }
+button.act { background:var(--accent); color:#fff; border:none; border-radius:10px; padding:11px 20px; font-size:15px; cursor:pointer; }
+button.act:disabled { opacity:.5; cursor:default; }
+button.ghost { background:#fff; color:#43506b; border:1px solid #d7dce8; border-radius:10px; padding:11px 16px; font-size:14px; cursor:pointer; }
+.fb { border-radius:10px; padding:12px 14px; margin-top:14px; font-size:14px; line-height:1.5; }
+.fb.ok { background:#e8f6ee; border:1px solid #bfe5cf; }
+.fb.err { background:#fdeceb; border:1px solid #f2c6c1; }
+.fb.hint { background:#fff8e1; border:1px solid #f2e2a7; }
+.lockmsg { text-align:center; padding:40px 20px; color:#5b6472; }
+.small { font-size:13px; color:#5b6472; }
+@media (max-width:600px) { .card { padding:16px; } h1 { font-size:16px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <h1>Python-тренажёр</h1>
+    <span class="stats" id="stats"></span>
+    <button class="ghost" style="margin-left:auto" onclick="resetProgress()">Сбросить прогресс</button>
+  </div>
+  <div class="bar"><div id="bar"></div></div>
+</header>
+<nav id="nav"></nav>
+<main id="main"></main>
+<script src="tasks.js"></script>
+<script>
+const KEY = 'pytrainer_progress_v1';
+const FINAL_ID = 'final';
+
+let progress = loadProgress();
+let view = { moduleId: null, taskIdx: 0, variantIdx: 0, selected: null, attempts: 0,
+             solvedNow: false, hintShown: false, newTask: true };
+
+function loadProgress() {
+  try {
+    const p = JSON.parse(localStorage.getItem(KEY));
+    if (p && p.solved) return p;
+  } catch (e) {}
+  return { solved: {}, first: {} };
+}
+function saveProgress() { localStorage.setItem(KEY, JSON.stringify(progress)); }
+
+const ALL = [];
+MODULES.forEach(m => m.tasks.forEach(t => ALL.push(Object.assign({}, t, { moduleId: m.id }))));
+const TOTAL = ALL.length;
+const FINAL_MODULE = MODULES.find(m => m.id === FINAL_ID);
+
+function getModule(id) { return MODULES.find(m => m.id === id); }
+function currentTask() { return getModule(view.moduleId).tasks[view.taskIdx]; }
+function getAnswer() {
+  const t = currentTask();
+  if (t.variants) return t.variants[view.variantIdx].answer;
+  return t.answer;
+}
+function getCode() {
+  const t = currentTask();
+  if (t.variants) return t.variants[view.variantIdx].code || t.code;
+  return t.code;
+}
+function getQ() {
+  const t = currentTask();
+  if (t.variants) return t.variants[view.variantIdx].q || t.q;
+  return t.q;
+}
+function finalUnlocked() {
+  return ALL.filter(t => t.moduleId !== FINAL_ID).every(t => progress.solved[t.id]);
+}
+function solvedCount() { return ALL.filter(t => progress.solved[t.id]).length; }
+function firstTryCount() { return Object.keys(progress.first).length; }
+
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function normEq(a, b) {
+  a = String(a).trim(); b = String(b).trim();
+  const n = s => s.replace(/\s+/g, ' ').toLowerCase();
+  if (n(a) === n(b)) return true;
+  return a.replace(/\s+/g,'').toLowerCase() === b.replace(/\s+/g,'').toLowerCase();
+}
+
+function renderNav() {
+  const nav = document.getElementById('nav');
+  nav.innerHTML = '<button class="chip' + (!view.moduleId ? ' active' : '') + '" onclick="home()">Обзор</button>' + MODULES.map(m => {
+    const done = m.tasks.filter(t => progress.solved[t.id]).length;
+    const locked = (m.id === FINAL_ID && !finalUnlocked());
+    const cls = 'chip' + (m.id === view.moduleId ? ' active' : '') + (locked ? ' locked' : '');
+    return '<button class="' + cls + '" onclick="openModule(\'' + m.id + '\')">' + esc(m.title) +
+           ' <span class="small">' + (locked ? '&#128274;' : done + '/' + m.tasks.length) + '</span></button>';
+  }).join('');
+  document.getElementById('stats').textContent = 'Пройдено: ' + solvedCount() + ' из ' + TOTAL +
+    ' · с первой попытки: ' + firstTryCount();
+  document.getElementById('bar').style.width = (solvedCount() / TOTAL * 100) + '%';
+}
+
+function openModule(id, taskIdx) {
+  if (id === FINAL_ID && !finalUnlocked()) { view.moduleId = null; renderLocked(); return; }
+  view.moduleId = id;
+  const m = getModule(id);
+  if (taskIdx === undefined) {
+    let idx = m.tasks.findIndex(t => !progress.solved[t.id]);
+    view.taskIdx = idx === -1 ? m.tasks.length - 1 : idx;
+  } else view.taskIdx = taskIdx;
+  resetTaskState();
+  render();
+}
+
+function resetTaskState() {
+  view.selected = null; view.attempts = 0; view.solvedNow = false;
+  view.hintShown = false; view.newTask = true;
+}
+
+function renderLocked() {
+  document.getElementById('main').innerHTML =
+    '<div class="card"><div class="lockmsg">' +
+    '<h2>Итоговое испытание закрыто</h2>' +
+    '<p>Оно откроется, когда вы пройдёте все задания пяти модулей.<br>Прогресс сохраняется автоматически.</p>' +
+    '</div></div>';
+}
+
+function home() { view.moduleId = null; render(); }
+
+function renderHome() {
+  let html = '<div class="card"><h2 style="margin-top:0">Интерактивный Python-тренажёр</h2>' +
+    '<p>Курс для начинающих: пять модулей с объяснениями и заданиями, а в конце — итоговое испытание. Прогресс сохраняется автоматически после каждого ответа.</p>' +
+    '<p class="small">Выберите модуль, чтобы начать. В заданиях с числами данные меняются при повторном прохождении — можно тренироваться снова и снова.</p></div>';
+  MODULES.forEach(m => {
+    const locked = (m.id === FINAL_ID && !finalUnlocked());
+    html += '<div class="card modinfo" style="margin-top:14px">' +
+      '<h2>' + esc(m.title) + (locked ? ' &#128274;' : '') + '</h2><p>' + esc(m.intro) + '</p>' +
+      (locked ? '<p class="small">Откроется после прохождения всех заданий пяти модулей.</p>' : '') +
+      '<ul class="tlist">' + m.tasks.map((t, i) =>
+        '<li onclick="openModule(\'' + m.id + '\',' + i + ')"><span>Задание ' + (i + 1) + '</span>' +
+        '<span class="' + (progress.solved[t.id] ? 'done' : '') + '">' + (progress.solved[t.id] ? '\u2713 пройдено' : 'к выполнению') + '</span></li>').join('') +
+      '</ul></div>';
+  });
+  document.getElementById('main').innerHTML = html;
+}
+
+function render() {
+  renderNav();
+  if (!view.moduleId) { renderHome(); return; }
+  const m = getModule(view.moduleId);
+  const t = currentTask();
+  if (t.variants && view.newTask) {
+    view.variantIdx = Math.floor(Math.random() * t.variants.length);
+    view.newTask = false;
+  }
+  let html = '<div class="card">';
+  html += '<div class="crumb">' + esc(m.title) + ' · задание ' + (view.taskIdx + 1) + ' из ' + m.tasks.length +
+          (t.variants ? ' · вариант с новыми числами' : '') + '</div>';
+  html += '<p class="q">' + esc(getQ()).replace(/\n/g, '<br>') + '</p>';
+  if (getCode()) html += '<pre>' + esc(getCode()).replace(/__/g, '<span class="ph">__</span>') + '</pre>';
+
+  if (t.type === 'choice') {
+    const opts = t.variants ? t.variants[view.variantIdx].options : t.options;
+    html += opts.map((o, i) =>
+      '<button class="opt' + (view.selected === i ? ' sel' : '') + '" onclick="pickOpt(' + i + ')"' +
+      (view.solvedNow ? ' disabled' : '') + '>' + esc(o) + '</button>').join('');
+  } else {
+    html += '<input type="text" id="inp" placeholder="Ваш ответ" ' +
+      (view.solvedNow ? 'disabled' : '') + ' onkeydown="if(event.key===\'Enter\')checkAnswer()">';
+  }
+
+  if (!view.solvedNow) {
+    html += '<div class="btnrow"><button class="act" onclick="checkAnswer()">Проверить</button>';
+    if (view.attempts > 0) html += '<button class="ghost" onclick="showHint()">Подсказка</button>';
+    html += '</div>';
+  } else {
+    if (t.variants) html += '<div class="btnrow"><button class="act" onclick="otherVariant()">Пройти с другими числами</button></div>';
+  }
+  if (view.solvedNow && t.explain) html += '<div class="fb ok"><b>Верно!</b> ' + esc(t.explain) + '</div>';
+  else if (view.solvedNow) html += '<div class="fb ok"><b>Верно!</b></div>';
+  if (!view.solvedNow && view.attempts > 0) html += '<div class="fb err"><b>Неверно.</b> Попробуйте ещё раз — можно повторять попытки без ограничений.</div>';
+  if (!view.solvedNow && view.attempts > 0 && view.hintShown && t.hint)
+    html += '<div class="fb hint"><b>Подсказка:</b> ' + esc(t.hint) + '</div>';
+
+  html += '<div class="btnrow">';
+  if (view.taskIdx > 0) html += '<button class="ghost" onclick="openModule(\'' + m.id + '\',' + (view.taskIdx - 1) + ')">&larr; Назад</button>';
+  if (view.solvedNow && view.taskIdx < m.tasks.length - 1)
+    html += '<button class="act" onclick="openModule(\'' + m.id + '\',' + (view.taskIdx + 1) + ')">Следующее задание &rarr;</button>';
+  html += '</div>';
+  if (view.solvedNow && view.taskIdx === m.tasks.length - 1) {
+    const all = MODULES.filter(x => x.id !== FINAL_ID).every(mm => mm.tasks.every(tt => progress.solved[tt.id]));
+    html += '<div class="fb ok" style="margin-top:14px">' + (m.id === FINAL_ID
+      ? '<b>Поздравляем!</b> Курс полностью пройден. Отличная работа!'
+      : '<b>Модуль пройден!</b>' + (all ? ' Доступно итоговое испытание.' : '')) + '</div>';
+  }
+  html += '</div>';
+  document.getElementById('main').innerHTML = html;
+}
+
+function renderModuleList() {
+  const m = getModule(view.moduleId);
+  let html = '<div class="card modinfo"><h2>' + esc(m.title) + '</h2><p>' + esc(m.intro) + '</p><ul class="tlist">';
+  m.tasks.forEach((t, i) => {
+    html += '<li onclick="openModule(\'' + m.id + '\',' + i + ')"><span>Задание ' + (i + 1) + '</span>' +
+            '<span class="' + (progress.solved[t.id] ? 'done' : '') + '">' + (progress.solved[t.id] ? '✓ пройдено' : 'к выполнению') + '</span></li>';
+  });
+  html += '</ul></div>';
+  document.getElementById('main').innerHTML = html;
+}
+
+function pickOpt(i) { if (!view.solvedNow) { view.selected = i; render(); } }
+function showHint() { view.hintShown = true; render(); }
+
+function checkAnswer() {
+  if (view.solvedNow) return;
+  const t = currentTask();
+  let ok = false;
+  if (t.type === 'choice') {
+    if (view.selected === null) return;
+    ok = (view.selected === getAnswer());
+  } else {
+    const inp = document.getElementById('inp');
+    if (!inp.value.trim()) return;
+    ok = normEq(inp.value, getAnswer());
+  }
+  view.attempts++;
+  if (ok) {
+    progress.solved[t.id] = true;
+    if (view.attempts === 1) progress.first[t.id] = true;
+    saveProgress();
+    view.solvedNow = true;
+  }
+  render();
+}
+
+function otherVariant() {
+  resetTaskState();
+  render();
+}
+
+function resetProgress() {
+  if (!confirm('Сбросить весь прогресс?')) return;
+  progress = { solved: {}, first: {} };
+  saveProgress();
+  view.moduleId = null;
+  render();
+}
+
+render();
+</script>
+</body>
+</html>
